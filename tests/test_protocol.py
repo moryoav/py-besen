@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone
+import logging
 from unittest.mock import patch
 
 import pytest
@@ -11,6 +12,7 @@ from besen.exceptions import ProtocolError
 from besen.protocol import (
     PARSERS,
     PacketAssembler,
+    ParsedPacket,
     build_command,
     bytes_to_int_little,
     bytes_to_integer,
@@ -154,17 +156,29 @@ def test_packet_assembler_discards_noise_and_invalid_lengths() -> None:
     assert packets[0].command == 32771
 
 
-def test_packet_assembler_keeps_valid_frames_around_a_rejected_frame() -> None:
+def test_packet_assembler_keeps_valid_frames_around_a_rejected_frame(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     first = build_command(12345678, "123456", 32771, [1])
     rejected = build_command(12345678, "123456", 32771, [2])
     last = build_command(12345678, "123456", 32771, [3])
     expected = [parse_packet(first), parse_packet(last)]
 
-    with patch(
-        "besen.protocol.parse_packet",
-        side_effect=[expected[0], ProtocolError("Invalid frame"), expected[1]],
+    def decode_frame(frame: bytes) -> ParsedPacket:
+        if frame == rejected:
+            raise ProtocolError("Invalid frame")
+        return parse_packet(frame)
+
+    logger = logging.getLogger(__name__)
+    with (
+        caplog.at_level(logging.DEBUG, logger=logger.name),
+        patch("besen.protocol.parse_packet", side_effect=decode_frame),
     ):
-        assert PacketAssembler().feed(first + rejected + last) == expected
+        assembler = PacketAssembler(logger=logger)
+        assert assembler.feed(first + rejected + last) == expected
+    assert caplog.record_tuples == [
+        (logger.name, logging.DEBUG, "Dropping invalid packet: Invalid frame")
+    ]
 
 
 def test_parse_login_response() -> None:

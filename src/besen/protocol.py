@@ -128,7 +128,8 @@ def parse_packet(packet: bytes | bytearray) -> ParsedPacket:
 class PacketAssembler:
     """Reassemble fragmented BLE notifications into complete packets."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, logger: logging.Logger | None = None) -> None:
+        self._logger = logger if logger is not None else logging.getLogger(__name__)
         self._buffer = bytearray()
 
     def feed(self, chunk: bytes | bytearray) -> list[ParsedPacket]:
@@ -162,9 +163,7 @@ class PacketAssembler:
             try:
                 packets.append(parse_packet(raw))
             except ProtocolError as err:
-                logging.getLogger(__name__).debug(
-                    "Dropping invalid BLE packet: %s", err
-                )
+                self._logger.debug("Dropping invalid packet: %s", err)
 
         return packets
 

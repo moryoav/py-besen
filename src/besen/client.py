@@ -110,7 +110,7 @@ class BesenClient:
         self._name = advertised_name or address
         self._client: BleakClientWithServiceCache | None = None
         self._characteristics: CharacteristicPair | None = None
-        self._assembler = PacketAssembler()
+        self._assembler = PacketAssembler(logger=self._logger)
         self._listeners: set[StateListener] = set()
         self._connect_lock = asyncio.Lock()
         self._command_lock = asyncio.Lock()
@@ -557,7 +557,7 @@ class BesenClient:
             raise CannotConnect("No connectable Bluetooth path is available")
 
         await self._disconnect_client()
-        self._assembler = PacketAssembler()
+        self._assembler = PacketAssembler(logger=self._logger)
         self._login_request_sent = False
         self._last_login_request = None
         self._login_confirm_sent = False
