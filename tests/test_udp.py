@@ -200,6 +200,68 @@ async def test_routing_keeps_the_registered_endpoint(
     assert client.port == port
 
 
+async def test_login_reopens_a_listener_that_closes_during_retry(
+    lan: tuple[BesenUdpHub, BesenUdpClient, Charger],
+) -> None:
+    hub, client, charger = lan
+    send = hub.send
+
+    def close_first_send(data: bytes, addr: tuple[str, int]) -> None:
+        assert hub.transport is not None
+        if sending.call_count == 1:
+            hub.transport.close()
+            return
+        send(data, addr)
+
+    with (
+        patch.object(hub, "send", side_effect=close_first_send) as sending,
+        patch("besen.udp.LOGIN_INTERVAL", 0.1),
+    ):
+        await client.async_start()
+
+    assert client.state.authenticated
+    assert [packet.command for packet in charger.requests].count(0x8002) == 1
+
+
+async def test_login_send_failure_is_retryable(
+    lan: tuple[BesenUdpHub, BesenUdpClient, Charger],
+) -> None:
+    hub, client, _charger = lan
+    with (
+        patch.object(hub, "send", side_effect=CommandFailed("UDP listener closed")),
+        pytest.raises(CannotConnect, match="Unable to send charger LAN login request"),
+    ):
+        await client.async_start()
+    assert not client.is_connected
+    assert client not in hub.clients
+
+
+async def test_reconnect_retries_transient_login_send_failure(
+    lan: tuple[BesenUdpHub, BesenUdpClient, Charger],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hub, client, _charger = lan
+    await client.async_start()
+    await client.async_wait_for_heartbeat()
+    client._set_state(available=False, authenticated=False)
+    monkeypatch.setattr("besen.client.RECONNECT_DELAY", 0)
+    send = hub.send
+    login_attempts = 0
+
+    def fail_first_login(data: bytes, addr: tuple[str, int]) -> None:
+        nonlocal login_attempts
+        if parse_packet(data).command == 0x8002:
+            login_attempts += 1
+            if login_attempts == 1:
+                raise CommandFailed("UDP listener closed")
+        send(data, addr)
+
+    with patch.object(hub, "send", side_effect=fail_first_login):
+        await asyncio.wait_for(client._reconnect_loop(), 1)
+    assert login_attempts == 2
+    assert client.is_connected and client.state.authenticated
+
+
 async def test_login_requires_a_configured_host() -> None:
     hub = BesenUdpHub(port=0, bind="127.0.0.1")
     hub.discovered[SERIAL] = ("192.0.2.2", 12345)

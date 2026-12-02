@@ -196,7 +196,6 @@ class BesenUdpClient(BesenClient):
         if self._port_address not in (None, self._host_address):
             self.port = PROBE_PORT
         self._port_address = self._host_address
-        await self.hub.async_start()
         for other in self.hub.clients:
             if (
                 self.state.info.serial is not None
@@ -215,10 +214,14 @@ class BesenUdpClient(BesenClient):
         for _attempt in range(LOGIN_ATTEMPTS):
             if self._stopping:
                 raise CannotConnect("Besen client is stopping")
+            await self.hub.async_start()
             hint = self.hub.discovered.get(self.state.info.serial or "")
             if hint is not None and hint[0] == self._host_address:
                 self.port = hint[1]
-            await self._send_login_request()
+            try:
+                await self._send_login_request()
+            except (CommandFailed, OSError) as err:
+                raise CannotConnect("Unable to send charger LAN login request") from err
             try:
                 async with asyncio.timeout(LOGIN_INTERVAL):
                     await self._ready_event.wait()
