@@ -195,6 +195,9 @@ STOP_REASON: Final = {
     32: "Exceeding the maximum cost of 400 yuan",
 }
 
+# Some firmware reports a power loss as 255 in its stored session record.
+SESSION_RECORD_STOP_REASON: Final = {**STOP_REASON, 255: STOP_REASON[18]}
+
 CHARGE_START_ERROR: Final = {
     0: "No error",
     1: "The charging plug is not plugged in properly",

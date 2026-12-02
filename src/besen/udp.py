@@ -13,6 +13,7 @@ import time
 from typing import Any
 
 from .client import BesenClient
+from .const import PACKET_HEADER, PACKET_MIN_LENGTH
 from .exceptions import CannotConnect, CommandFailed, InvalidAuth, ProtocolError
 from .protocol import ParsedPacket, build_command, parse_packet
 from .wifi import UDP_PORT
@@ -97,11 +98,23 @@ class BesenUdpHub:
         self.send(build_command(0, "\x00" * 6, 0x8002), ("255.255.255.255", PROBE_PORT))
 
     def receive(self, data: bytes, addr: tuple[str, int]) -> None:
-        """Validate each datagram independently and route it to one session."""
-        try:
-            packet = parse_packet(data)
-        except ProtocolError:
-            return
+        """Validate and route complete frames within this datagram."""
+        offset = 0
+        while len(data) - offset >= PACKET_MIN_LENGTH:
+            if data[offset : offset + 2] != PACKET_HEADER:
+                break
+            length = int.from_bytes(data[offset + 2 : offset + 4], "big")
+            if not PACKET_MIN_LENGTH <= length <= len(data) - offset:
+                break
+            frame = data[offset : offset + length]
+            offset += length
+            try:
+                packet = parse_packet(frame)
+            except ProtocolError:
+                continue
+            self._route(packet, addr)
+
+    def _route(self, packet: ParsedPacket, addr: tuple[str, int]) -> None:
         if packet.identifier == "0000000000000000":
             return
         self.discovered[packet.identifier] = addr
