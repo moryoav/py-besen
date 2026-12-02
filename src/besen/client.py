@@ -878,7 +878,10 @@ class BesenClient:
                     "has sent a login request"
                 )
                 return
-            if self._state.authenticated or self._login_confirm_sent:
+            if self._state.authenticated:
+                await self._async_authenticated_login_report()
+                return
+            if self._login_confirm_sent:
                 return
             self._login_confirm_sent = True
             try:
@@ -889,6 +892,7 @@ class BesenClient:
             await self.async_refresh_config()
             self._set_state(available=True, authenticated=True, last_error=None)
             self._ready_event.set()
+            await self._async_authenticated_login_report()
             return
 
         if command == 3:
@@ -954,6 +958,9 @@ class BesenClient:
             )
             if values.get("stop_result") not in (None, STOP_REASON.get(11)):
                 self._logger.debug("Charge stop response: %s", values)
+
+    async def _async_authenticated_login_report(self) -> None:
+        """Handle a valid login report after authentication."""
 
     async def _send_login_request(self) -> None:
         """Send login request."""
