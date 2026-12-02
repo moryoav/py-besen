@@ -394,6 +394,23 @@ async def test_announcements_and_status_acknowledgements(
         await client.async_wait_for_heartbeat()
 
 
+async def test_only_valid_login_reports_refresh_lan_liveness(
+    lan: tuple[BesenUdpHub, BesenUdpClient, Charger],
+) -> None:
+    _hub, client, _charger = lan
+    await client.async_start()
+    await client.async_wait_for_heartbeat()
+    last_heading = client._last_heading
+    with patch.object(client, "_send_command", autospec=True) as send:
+        await client._async_handle_packet(2, b"", SERIAL)
+        assert client._last_heading == last_heading
+        send.assert_not_awaited()
+
+        await client._async_handle_packet(2, login_data(), SERIAL)
+        assert client._last_heading > last_heading
+        assert [call.args[0] for call in send.await_args_list] == [0x800D, 0x8006]
+
+
 async def test_missing_temperature_reply_recovers_on_heartbeat(
     lan: tuple[BesenUdpHub, BesenUdpClient, Charger],
 ) -> None:

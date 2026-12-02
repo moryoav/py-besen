@@ -324,14 +324,7 @@ class BesenUdpClient(BesenClient):
     async def _async_handle_packet_locked(
         self, command: int, data: bytes, identifier: str
     ) -> None:
-        # BS20 firmware broadcasts metadata even after successful registration.
-        # The shared handler updates it without invalidating authentication;
-        # only heartbeat expiry proves that the push registration has expired.
         await super()._async_handle_packet_locked(command, data, identifier)
-        if command == 2 and self._state.authenticated:
-            self._last_heading = time.monotonic()
-            await self._send_command(0x800D, None, name="get_status")
-            await self._send_command(0x8006, None, name="get_session")
         if command == 3 and self._state.authenticated:
             self._last_heading = time.monotonic()
             self._heading_received.set()
@@ -343,6 +336,12 @@ class BesenUdpClient(BesenClient):
                 None if command == 4 else [0],
                 name="acknowledge_status",
             )
+
+    async def _async_authenticated_login_report(self) -> None:
+        # BS20 firmware sends metadata after successful registration as well.
+        self._last_heading = time.monotonic()
+        await self._send_command(0x800D, None, name="get_status")
+        await self._send_command(0x8006, None, name="get_session")
 
     async def _watchdog_loop(self) -> None:
         while not self._stopping and not self._auth_failed:

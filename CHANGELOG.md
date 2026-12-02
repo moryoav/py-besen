@@ -22,6 +22,7 @@ Up to version 0.4.8, the library was developed in [moryoav/besen](https://github
 - Raise a clear error for device names containing characters the charger cannot store.
 - Match charger replies when a configured LAN serial uses lowercase hex.
 - Reopen the shared UDP listener if it closes during LAN login.
+- Ignore malformed login reports when tracking LAN liveness.
 
 ## [0.7.0] - 2026-12-02
 
