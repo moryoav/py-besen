@@ -15,6 +15,7 @@ Up to version 0.4.8, the library was developed in [moryoav/besen](https://github
 ### Fixed
 
 - Require a fresh live status report after each Bluetooth login attempt.
+- Reject a scheduled charge start if its time passes while waiting to write to the charger.
 
 ## [0.7.0] - 2026-12-02
 

@@ -10,6 +10,7 @@ import asyncio
 import logging
 import socket
 import time
+from datetime import datetime
 from typing import Any
 
 from .client import BesenClient
@@ -269,6 +270,7 @@ class BesenUdpClient(BesenClient):
         *,
         name: str,
         start_response: asyncio.Future[dict[str, Any] | None] | None = None,
+        scheduled_start: datetime | None = None,
     ) -> None:
         # The login handler reads configuration before it marks authentication
         # complete. User controls must never use an expired registration.
@@ -285,7 +287,11 @@ class BesenUdpClient(BesenClient):
         }:
             raise CommandFailed("Charger is not authenticated")
         await super()._send_command(
-            command, payload, name=name, start_response=start_response
+            command,
+            payload,
+            name=name,
+            start_response=start_response,
+            scheduled_start=scheduled_start,
         )
 
     def receive(self, packet: ParsedPacket, addr: tuple[str, int]) -> None:

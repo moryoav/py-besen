@@ -496,13 +496,14 @@ async def test_charge_start_rejects_invalid_schedule(
     assert _written_commands(fake)[32775] == 0
 
 
+@pytest.mark.parametrize("lock_name", ["_charge_start_lock", "_command_lock"])
 async def test_charge_start_rechecks_start_after_queueing(
-    charging_client: tuple[BesenClient, _FakeBleakClient],
+    charging_client: tuple[BesenClient, _FakeBleakClient], lock_name: str
 ) -> None:
     """A request queued behind another cannot send a start time that has passed."""
 
     client, fake = charging_client
-    async with client._charge_start_lock:
+    async with getattr(client, lock_name):
         request = asyncio.create_task(
             client.async_start_charging(
                 16, start=datetime.now(UTC) + timedelta(seconds=0.05)

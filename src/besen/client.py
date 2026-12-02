@@ -289,6 +289,7 @@ class BesenClient:
                         payload,
                         name="charge_start",
                         start_response=response,
+                        scheduled_start=start,
                     )
                     values = await response
             except TimeoutError as err:
@@ -990,6 +991,7 @@ class BesenClient:
         *,
         name: str,
         start_response: asyncio.Future[dict[str, Any] | None] | None = None,
+        scheduled_start: datetime | None = None,
     ) -> None:
         """Build and send a command packet."""
 
@@ -1005,6 +1007,7 @@ class BesenClient:
             if start_response is not None:
                 if self._stopping or not self._state.authenticated:
                     raise CommandFailed("Charger is not authenticated")
+                _validate_start(scheduled_start)
                 self._charge_start_response = start_response
                 # Reply connector IDs are independent of the request phase selector.
                 self._charge_start_line_id = self._state.charge.line_id
