@@ -199,6 +199,25 @@ async def test_new_schedule_does_not_restore_ended_values(
         assert client.state.charge.charging_time_limit == 120
 
 
+async def test_late_completion_for_unseen_session_preserves_active_schedule(
+    charging_client: tuple[BesenClient, _FakeBleakClient],
+) -> None:
+    """A newly seen completion cannot erase or replace another schedule."""
+
+    client, _fake = charging_client
+    await client._async_handle_packet(4, _schedule_status(20), EVSE_IDENTIFIER)
+    await client._async_handle_packet(5, _schedule_report(20), EVSE_IDENTIFIER)
+
+    old_start = SESSION_START - timedelta(hours=1)
+    for state in (13, 20):
+        old_report = _schedule_report(
+            state, session_start=old_start, scheduled_start=None, time_limit=60
+        )
+        await client._async_handle_packet(6, old_report, EVSE_IDENTIFIER)
+        assert client.state.charge.scheduled_start == SCHEDULED_START
+        assert client.state.charge.charging_time_limit == 90
+
+
 @pytest.mark.parametrize("session_first", [False, True])
 async def test_schedule_survives_transition_to_charging_and_fault_recovery(
     charging_client: tuple[BesenClient, _FakeBleakClient], session_first: bool

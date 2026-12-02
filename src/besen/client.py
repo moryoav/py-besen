@@ -1196,10 +1196,13 @@ class BesenClient:
                         values["charging_time_limit"],
                     )
                 else:
-                    self._schedule_values = (None, None)
-                    if data[1] in (12, 13, 15, 17):
+                    ended = data[1] in (12, 13, 15, 17)
+                    if ended:
                         self._ended_schedule_sessions.add(session)
-                        self._schedule_session = None
+                    if not ended or self._schedule_session in (None, session):
+                        self._schedule_values = (None, None)
+                        if ended:
+                            self._schedule_session = None
 
         scheduled_start, charging_time_limit = (
             self._schedule_values
