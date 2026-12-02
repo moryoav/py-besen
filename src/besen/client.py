@@ -403,12 +403,16 @@ class BesenClient:
     async def async_set_device_name(self, name: str) -> None:
         """Set the charger's advertised name."""
 
-        clean_name = name.strip()
+        clean_name = name.strip(" ")
         if not clean_name:
             raise CommandFailed("Device name cannot be empty")
+        try:
+            encoded_name = device_name_bytes(clean_name)
+        except ValueError as err:
+            raise CommandFailed(str(err)) from err
         await self._send_command(
             33032,
-            [1, device_name_bytes(clean_name)],
+            [1, encoded_name],
             name="set_device_name",
         )
         await self._send_command(33032, [2, 0], name="get_device_name")

@@ -1265,6 +1265,12 @@ async def test_client_public_commands_and_listeners(
     with pytest.raises(CommandFailed, match="Device name cannot be empty"):
         await client.async_set_device_name("   ")
 
+    writes = len(fake_bleak.writes)
+    for name in ("Garagé", "Garage\x00Name", "\u00a0Garage", "Garage\t"):
+        with pytest.raises(CommandFailed, match="printable ASCII"):
+            await client.async_set_device_name(name)
+    assert len(fake_bleak.writes) == writes
+
     assert updates
     assert len(updates) == update_count
     await client.async_stop()
