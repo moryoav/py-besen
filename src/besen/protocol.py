@@ -254,7 +254,9 @@ def bytes_to_timezoned_epoch(value: int) -> int:
 def device_name_bytes(name: str) -> list[int]:
     """Return a padded ACP device name."""
 
-    encoded = bytearray(f"ACP#{name}".encode("ascii", errors="ignore"))
+    if name and (not name.isascii() or not name.isprintable()):
+        raise ValueError("Device name must contain only printable ASCII characters")
+    encoded = bytearray(f"ACP#{name}".encode("ascii"))
     if len(encoded) > 15:
         encoded = encoded[:15]
     else:
