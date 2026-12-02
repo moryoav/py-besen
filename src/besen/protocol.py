@@ -6,6 +6,7 @@ evseMQTT project by slespersen and contributors.
 
 from __future__ import annotations
 
+import logging
 import struct
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -127,7 +128,8 @@ def parse_packet(packet: bytes | bytearray) -> ParsedPacket:
 class PacketAssembler:
     """Reassemble fragmented BLE notifications into complete packets."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, logger: logging.Logger | None = None) -> None:
+        self._logger = logger if logger is not None else logging.getLogger(__name__)
         self._buffer = bytearray()
 
     def feed(self, chunk: bytes | bytearray) -> list[ParsedPacket]:
@@ -158,7 +160,10 @@ class PacketAssembler:
 
             raw = bytes(self._buffer[:length])
             del self._buffer[:length]
-            packets.append(parse_packet(raw))
+            try:
+                packets.append(parse_packet(raw))
+            except ProtocolError as err:
+                self._logger.debug("Dropping invalid packet: %s", err)
 
         return packets
 

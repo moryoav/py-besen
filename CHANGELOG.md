@@ -18,6 +18,7 @@ Up to version 0.4.8, the library was developed in [moryoav/besen](https://github
 - Reject a scheduled charge start if its time passes while waiting to write to the charger.
 - Preserve the active schedule if a completion report belongs to an older session.
 - Reassemble BLE packets whose header spans two notifications.
+- Continue processing valid BLE packets around an invalid complete frame.
 
 ## [0.7.0] - 2026-12-02
 
