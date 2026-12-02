@@ -9,7 +9,7 @@ import pytest
 
 from besen.exceptions import CannotConnect, CommandFailed, InvalidAuth
 from besen.protocol import ParsedPacket, build_command, parse_packet
-from besen.udp import BesenUdpClient, BesenUdpHub
+from besen.udp import PROBE_PORT, BesenUdpClient, BesenUdpHub
 
 SERIAL = "8949281891483449"
 SERIAL_INT = int.from_bytes(bytes.fromhex(SERIAL), "little")
@@ -182,21 +182,74 @@ async def test_rejected_pin_is_distinct_from_timeout(
     assert not client.state.available
 
 
-async def test_routing_rejects_foreign_serial_and_tracks_dhcp(
+async def test_routing_keeps_the_registered_endpoint(
     lan: tuple[BesenUdpHub, BesenUdpClient, Charger],
 ) -> None:
     hub, client, _charger = lan
     await client.async_start()
-    old_host = client.host
+    host, port = client.host, client.port
+    assert host is not None
     hub.receive(b"invalid", ("192.0.2.2", 1))
     hub.receive(reply(3, serial=0), ("192.0.2.2", 1))
-    hub.receive(reply(3, serial=123), (old_host or "127.0.0.1", 2))
-    assert client.host == old_host
-    hub.receive(reply(3), ("127.0.0.2", 12345))
-    assert client.host == "127.0.0.2" and client.port == 12345
+    hub.receive(reply(3, serial=123), (host, 2))
+    client.receive(Mock(spec=ParsedPacket), ("192.0.2.2", 12345))
+    client.receive(Mock(spec=ParsedPacket), (host, port + 1))
+    assert client.host == host and client.port == port
     await client.async_stop()
-    client.receive(parse_packet(reply(3)), ("127.0.0.3", 3))
-    assert client.host == "127.0.0.2"
+    client.receive(Mock(spec=ParsedPacket), (host, port + 1))
+    assert client.port == port
+
+
+async def test_login_requires_a_configured_host() -> None:
+    hub = BesenUdpHub(port=0, bind="127.0.0.1")
+    hub.discovered[SERIAL] = ("192.0.2.2", 12345)
+    client = BesenUdpClient(
+        address="charger", pin="123456", hub=hub, serial=SERIAL,
+        logger=logging.getLogger(__name__),
+    )
+    with patch.object(hub, "send") as send:
+        with pytest.raises(CannotConnect, match="hostname or IP address"):
+            await client.async_start()
+        send.assert_not_called()
+    assert not client.is_connected
+
+
+async def test_login_uses_configured_host_over_discovery(
+    lan: tuple[BesenUdpHub, BesenUdpClient, Charger],
+) -> None:
+    hub, client, charger = lan
+    client.port = hub.discovered[SERIAL][1]
+    hub.discovered[SERIAL] = ("192.0.2.2", 12345)
+    await client.async_start()
+    assert client.host == "127.0.0.1"
+    assert charger.requests[0].identifier == SERIAL
+
+
+async def test_hostname_address_change_resets_learned_port(
+    lan: tuple[BesenUdpHub, BesenUdpClient, Charger],
+) -> None:
+    hub, client, _charger = lan
+    client.host = "localhost"
+    loop = asyncio.get_running_loop()
+    addresses = await loop.getaddrinfo("127.0.0.1", None)
+    with patch.object(loop, "getaddrinfo", return_value=addresses):
+        await client.async_start()
+    assert client.port != PROBE_PORT
+    await client.async_stop()
+
+    new_address = "127.0.0.2"
+    addresses = await loop.getaddrinfo(new_address, None)
+    with (
+        patch.object(loop, "getaddrinfo", return_value=addresses),
+        patch.object(hub, "send") as send,
+        patch("besen.udp.LOGIN_INTERVAL", 0),
+        pytest.raises(CannotConnect, match="Timed out"),
+    ):
+        await client.async_start()
+    assert send.call_count > 0
+    assert {call.args[1] for call in send.call_args_list} == {
+        (new_address, PROBE_PORT)
+    }
 
 
 async def test_single_registration_and_probe_privacy(

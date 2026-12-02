@@ -41,7 +41,7 @@ class BesenUdpHub:
     """Share one listening socket between all chargers and config flows.
 
     Do not use SO_REUSEPORT: it can split replies between independent sockets.
-    Routing uses the serial, with host matching only before a serial is known.
+    Route replies by resolved host and, when known, serial.
     """
 
     def __init__(self, *, port: int = UDP_PORT, bind: str = "0.0.0.0") -> None:
@@ -121,8 +121,8 @@ class BesenUdpHub:
         self.last_seen[packet.identifier] = time.monotonic()
         for client in tuple(self.clients):
             serial = client.state.info.serial
-            if serial == packet.identifier or (
-                serial is None and client.host == addr[0]
+            if client._host_address == addr[0] and (
+                serial is None or serial == packet.identifier
             ):
                 client.receive(packet, addr)
                 return
@@ -157,6 +157,8 @@ class BesenUdpClient(BesenClient):
             raise ValueError("Invalid charger serial")
         self.hub = hub
         self.host = host
+        self._host_address: str | None = None
+        self._port_address: str | None = None
         self.port = PROBE_PORT
         self._active = False
         self._last_heading = 0.0
@@ -181,20 +183,24 @@ class BesenUdpClient(BesenClient):
 
     async def _connect_and_login_locked(self) -> None:
         await self._disconnect_client()
+        if not self.host:
+            raise CannotConnect("Set the charger's LAN hostname or IP address")
+        try:
+            addresses = await asyncio.get_running_loop().getaddrinfo(
+                self.host, None, family=socket.AF_INET, type=socket.SOCK_DGRAM
+            )
+        except OSError as err:
+            raise CannotConnect("Unable to resolve the charger host") from err
+        self._host_address = str(addresses[0][4][0])
+        if self._port_address not in (None, self._host_address):
+            self.port = PROBE_PORT
+        self._port_address = self._host_address
         await self.hub.async_start()
-        if self.host:
-            try:
-                addresses = await asyncio.get_running_loop().getaddrinfo(
-                    self.host, None, family=socket.AF_INET, type=socket.SOCK_DGRAM
-                )
-                self.host = str(addresses[0][4][0])
-            except OSError as err:
-                raise CannotConnect("Unable to resolve the charger host") from err
         for other in self.hub.clients:
             if (
                 self.state.info.serial is not None
                 and other.state.info.serial == self.state.info.serial
-            ) or (self.host is not None and other.host == self.host):
+            ) or other._host_address == self._host_address:
                 raise CannotConnect("Charger already has an active LAN session")
         self.hub.clients.add(self)
         self._active = True
@@ -208,12 +214,10 @@ class BesenUdpClient(BesenClient):
         for _attempt in range(LOGIN_ATTEMPTS):
             if self._stopping:
                 raise CannotConnect("Besen client is stopping")
-            if addr := self.hub.discovered.get(self.state.info.serial or ""):
-                self.host, self.port = addr
-            if self.host:
-                await self._send_login_request()
-            else:
-                self.hub.probe()
+            hint = self.hub.discovered.get(self.state.info.serial or "")
+            if hint is not None and hint[0] == self._host_address:
+                self.port = hint[1]
+            await self._send_login_request()
             try:
                 async with asyncio.timeout(LOGIN_INTERVAL):
                     await self._ready_event.wait()
@@ -229,6 +233,7 @@ class BesenUdpClient(BesenClient):
 
     async def _disconnect_client(self) -> None:
         self._active = False
+        self._host_address = None
         self.hub.clients.discard(self)
         self._connection_generation += 1
         self._end_charge_start()
@@ -236,11 +241,13 @@ class BesenUdpClient(BesenClient):
         self._reset_schedule()
 
     async def _send_login_request(self) -> None:
-        if self.host is None:
+        if self._host_address is None:
             return
         serial = self.state.info.serial or "0000000000000000"
         self._login_request_sent = True
-        self.hub.send(self._build_packet(serial, 0x8002, None), (self.host, self.port))
+        self.hub.send(
+            self._build_packet(serial, 0x8002, None), (self._host_address, self.port)
+        )
 
     def _build_packet(
         self, serial: str, command: int, payload: list[Any] | None
@@ -251,9 +258,9 @@ class BesenUdpClient(BesenClient):
         )
 
     async def _write_packet(self, packet: bytes) -> None:
-        if self.host is None or not self.is_connected:
+        if self._host_address is None or not self.is_connected:
             raise CommandFailed("Charger is not connected")
-        self.hub.send(packet, (self.host, self.port))
+        self.hub.send(packet, (self._host_address, self.port))
 
     async def _send_command(
         self,
@@ -282,12 +289,17 @@ class BesenUdpClient(BesenClient):
         )
 
     def receive(self, packet: ParsedPacket, addr: tuple[str, int]) -> None:
-        """Learn source port/address only for the serial routed by the hub."""
-        if self._stopping or not self._active:
+        """Accept replies from the configured host and retain the login port."""
+        if (
+            self._stopping
+            or not self._active
+            or addr[0] != self._host_address
+            or (self._state.authenticated and addr[1] != self.port)
+        ):
             return
         if self._state.info.serial is None:
             self._update_info(serial=packet.identifier)
-        self.host, self.port = addr
+        self.port = addr[1]
         self._last_message = time.monotonic()
         task = asyncio.create_task(
             self._async_handle_packet(

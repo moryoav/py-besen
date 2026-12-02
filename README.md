@@ -205,9 +205,9 @@ state. Scheduled starts are accepted in that state and send no stop.
 
 `BesenUdpClient` uses the same immutable state model and control methods as
 `BesenClient`. Use one `BesenUdpHub` for all chargers in the process. The hub
-listens on UDP port **28376**. Commands use port **7248** initially, then the
-source port learned from the charger. Broadcast discovery needs suitable LAN
-routing; supply `host` when the charger cannot be discovered by broadcast.
+listens on UDP port **28376**. Supply the charger's IP address or hostname as
+`host` before starting a LAN session. Commands use port **7248** initially, then
+the source port learned during login. Hostnames are resolved for each new login.
 
 This example reads live status from an already provisioned charger. Set
 `BESEN_HOST` and `BESEN_PIN` in the environment before running it.
@@ -246,9 +246,11 @@ asyncio.run(main())
 `address` is a stable caller-selected identity, independent of the LAN host. It
 can retain an existing Bluetooth address when a consumer changes transports.
 The optional `serial` argument is the 16-character wire-order identifier reported
-by `client.state.info.serial`. A known serial routes later packets even when the
-charger's IP changes. `hub.discovered` records source addresses and ports;
-`hub.last_seen` records monotonic packet arrival times.
+by `client.state.info.serial`. The session accepts packets from the configured
+host and matches the serial when known. If the IP changes, update `host` or use
+a hostname that resolves to the new address. `hub.discovered` records candidate
+addresses and ports, and `hub.last_seen` records monotonic arrival times. Use
+`hub.probe()` for credential-free broadcast discovery.
 
 `async_wait_for_heartbeat(timeout=20.0)` checks that LAN login registered a live
 push session. Expired heartbeats make the charger unavailable and trigger login
