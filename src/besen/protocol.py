@@ -25,6 +25,7 @@ from .const import (
     PACKET_HEADER,
     PACKET_MIN_LENGTH,
     PLUG_STATE,
+    SESSION_RECORD_STOP_REASON,
     STOP_REASON,
     TEMPERATURE_UNITS,
 )
@@ -448,7 +449,7 @@ def parse_session_record(data: bytes, _identifier: str) -> dict[str, Any]:
         "started_at": _parse_session_timestamp(data[64:68]),
         "ended_at": _parse_session_timestamp(data[68:72]),
         "stop_reason_code": reason,
-        "stop_reason": STOP_REASON.get(reason, f"Unknown {reason}"),
+        "stop_reason": SESSION_RECORD_STOP_REASON.get(reason, f"Unknown {reason}"),
     }
 
 

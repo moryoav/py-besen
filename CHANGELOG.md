@@ -15,6 +15,11 @@ Up to version 0.4.8, the library was developed in [moryoav/besen](https://github
 - Expose the reported session ID and starter in live and completed session reports, and an immutable `SessionRecord` in `BesenData.last_session` when an authenticated client observes a session end. Include the reported starter, stopper, reason code, reason text, connector and start/end times.
 - Filter repeated session records with a bounded cache while keeping distinct sessions with reused IDs and different times. Keep unknown reason codes and reject truncated records without changing existing telemetry or sending new commands.
 
+### Fixed
+
+- Parse multiple complete frames sent together in one LAN datagram, including bundled session-end reports.
+- Recognize alternate power-loss reason 255 in session-end records and preserve its raw value.
+
 ## [0.6.1] - 2026-10-18
 
 ### Fixed

@@ -62,7 +62,7 @@ def test_unset_and_padded_identifiers(padding: bytes) -> None:
     assert values["session_started_by"] == "Key"
 
 
-@pytest.mark.parametrize("reason", [0, 1, 11, 13, 17, 24, 99, 255])
+@pytest.mark.parametrize("reason", [0, 1, 11, 13, 17, 24, 99])
 @pytest.mark.parametrize("extra", [0, 51])
 def test_session_end_fields(reason: int, extra: int) -> None:
     """Read identities, UTC times and raw reasons, accepting tail extensions."""
@@ -81,6 +81,13 @@ def test_session_end_fields(reason: int, extra: int) -> None:
     )
     with pytest.raises(FrozenInstanceError):
         record.session_id = "changed"  # type: ignore[misc]
+
+
+def test_alternate_power_loss_reason() -> None:
+    """EC311S firmware may use 255 instead of 18 for power loss."""
+    values = parse_session_record(record_payload(reason=255), "")
+    assert values["stop_reason_code"] == 255
+    assert values["stop_reason"] == "End of power failure"
 
 
 @pytest.mark.parametrize("timestamp", [0, 0xFFFFFFFF])
