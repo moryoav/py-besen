@@ -218,6 +218,28 @@ async def test_late_completion_for_unseen_session_preserves_active_schedule(
         assert client.state.charge.charging_time_limit == 90
 
 
+async def test_newer_completion_retires_the_cached_schedule(
+    charging_client: tuple[BesenClient, _FakeBleakClient],
+) -> None:
+    """A newer session may end before its active report reaches the client."""
+
+    client, _fake = charging_client
+    await client._async_handle_packet(4, _schedule_status(20), EVSE_IDENTIFIER)
+    previous_report = _schedule_report(20)
+    await client._async_handle_packet(5, previous_report, EVSE_IDENTIFIER)
+    previous_charge = client.state.charge
+    assert previous_charge.scheduled_start == SCHEDULED_START
+
+    completed = _schedule_report(13, session_start=SESSION_START + timedelta(hours=1))
+    await client._async_handle_packet(6, completed, EVSE_IDENTIFIER)
+    assert client.state.charge.scheduled_start is None
+    assert client.state.charge.charging_time_limit is None
+
+    await client._async_handle_packet(5, previous_report, EVSE_IDENTIFIER)
+    assert client.state.charge.scheduled_start is None
+    assert client.state.charge.charging_time_limit is None
+
+
 @pytest.mark.parametrize("session_first", [False, True])
 async def test_schedule_survives_transition_to_charging_and_fault_recovery(
     charging_client: tuple[BesenClient, _FakeBleakClient], session_first: bool

@@ -1187,7 +1187,10 @@ class BesenClient:
             # Session reports include their own current state and charge ID.
             # The setup timestamp also distinguishes starts within one minute,
             # for which the generated charge ID can be identical.
-            session = (data[2:18], values["session_start"])
+            session: tuple[bytes, datetime | None] = (
+                data[2:18],
+                values["session_start"],
+            )
             if session not in self._ended_schedule_sessions:
                 if data[1] in (14, 20):
                     self._schedule_session = session
@@ -1195,14 +1198,23 @@ class BesenClient:
                         values["scheduled_start"],
                         values["charging_time_limit"],
                     )
-                else:
-                    ended = data[1] in (12, 13, 15, 17)
-                    if ended:
-                        self._ended_schedule_sessions.add(session)
-                    if not ended or self._schedule_session in (None, session):
+                elif data[1] in (12, 13, 15, 17):
+                    self._ended_schedule_sessions.add(session)
+                    active_session = self._schedule_session
+                    if (
+                        active_session is not None
+                        and active_session[1] is not None
+                        and session[1] is not None
+                        and active_session[1] < session[1]
+                    ):
+                        # A newer session ended before we saw its active report.
+                        self._ended_schedule_sessions.add(active_session)
+                        self._schedule_session = None
+                    if self._schedule_session in (None, session):
                         self._schedule_values = (None, None)
-                        if ended:
-                            self._schedule_session = None
+                        self._schedule_session = None
+                else:
+                    self._schedule_values = (None, None)
 
         scheduled_start, charging_time_limit = (
             self._schedule_values
