@@ -403,6 +403,27 @@ async def test_unknown_serial_host_login_and_socket_rebind(
     await hub.async_start()
 
 
+@pytest.mark.parametrize("serial", ["abcdef1234567890", "aBcDeF1234567890"])
+def test_configured_serial_matches_wire_hex(serial: str) -> None:
+    hub = BesenUdpHub(port=0)
+    client = BesenUdpClient(
+        address="charger",
+        pin="123456",
+        hub=hub,
+        logger=logging.getLogger(__name__),
+        serial=serial,
+    )
+    assert client.state.info.serial == "ABCDEF1234567890"
+
+    endpoint = ("192.0.2.10", PROBE_PORT)
+    client._host_address = endpoint[0]
+    hub.clients.add(client)
+    announcement = reply(3, serial=int.from_bytes(bytes.fromhex(serial), "little"))
+    with patch.object(client, "receive") as receive:
+        hub.receive(announcement, endpoint)
+    receive.assert_called_once_with(parse_packet(announcement), endpoint)
+
+
 async def test_bind_resolution_and_serial_errors() -> None:
     with pytest.raises(ValueError):
         BesenUdpClient(

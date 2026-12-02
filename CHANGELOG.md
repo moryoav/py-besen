@@ -20,6 +20,7 @@ Up to version 0.4.8, the library was developed in [moryoav/besen](https://github
 - Reassemble BLE packets whose header spans two notifications.
 - Continue processing valid BLE packets around an invalid complete frame.
 - Raise a clear error for device names containing characters the charger cannot store.
+- Match charger replies when a configured LAN serial uses lowercase hex.
 
 ## [0.7.0] - 2026-12-02
 

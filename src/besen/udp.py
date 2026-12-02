@@ -164,7 +164,7 @@ class BesenUdpClient(BesenClient):
         self._active = False
         self._last_heading = 0.0
         self._heading_received = asyncio.Event()
-        self._update_info(serial=serial)
+        self._update_info(serial=serial.upper() if serial is not None else None)
 
     async def async_wait_for_heartbeat(self, timeout: float = 20.0) -> None:
         """Verify that login registered a push session, beyond request replies."""
