@@ -199,43 +199,29 @@ async def test_new_schedule_does_not_restore_ended_values(
         assert client.state.charge.charging_time_limit == 120
 
 
-async def test_late_completion_for_unseen_session_preserves_active_schedule(
+@pytest.mark.parametrize("offset_hours", [-1, 1])
+async def test_completion_for_unseen_session_preserves_active_schedule(
     charging_client: tuple[BesenClient, _FakeBleakClient],
+    offset_hours: int,
 ) -> None:
-    """A newly seen completion cannot erase or replace another schedule."""
+    """A completion with a different identity cannot retire the active schedule."""
 
     client, _fake = charging_client
     await client._async_handle_packet(4, _schedule_status(20), EVSE_IDENTIFIER)
     await client._async_handle_packet(5, _schedule_report(20), EVSE_IDENTIFIER)
 
-    old_start = SESSION_START - timedelta(hours=1)
+    other_start = SESSION_START + timedelta(hours=offset_hours)
     for state in (13, 20):
-        old_report = _schedule_report(
-            state, session_start=old_start, scheduled_start=None, time_limit=60
+        other_report = _schedule_report(
+            state, session_start=other_start, scheduled_start=None, time_limit=60
         )
-        await client._async_handle_packet(6, old_report, EVSE_IDENTIFIER)
-        assert client.state.charge.scheduled_start == SCHEDULED_START
-        assert client.state.charge.charging_time_limit == 90
+        await client._async_handle_packet(6, other_report, EVSE_IDENTIFIER)
+        active_charge = client.state.charge
+        assert active_charge.scheduled_start == SCHEDULED_START
+        assert active_charge.charging_time_limit == 90
 
-
-async def test_newer_completion_retires_the_cached_schedule(
-    charging_client: tuple[BesenClient, _FakeBleakClient],
-) -> None:
-    """A newer session may end before its active report reaches the client."""
-
-    client, _fake = charging_client
-    await client._async_handle_packet(4, _schedule_status(20), EVSE_IDENTIFIER)
-    previous_report = _schedule_report(20)
-    await client._async_handle_packet(5, previous_report, EVSE_IDENTIFIER)
-    previous_charge = client.state.charge
-    assert previous_charge.scheduled_start == SCHEDULED_START
-
-    completed = _schedule_report(13, session_start=SESSION_START + timedelta(hours=1))
-    await client._async_handle_packet(6, completed, EVSE_IDENTIFIER)
-    assert client.state.charge.scheduled_start is None
-    assert client.state.charge.charging_time_limit is None
-
-    await client._async_handle_packet(5, previous_report, EVSE_IDENTIFIER)
+    await client._async_handle_packet(13, _schedule_status(15), EVSE_IDENTIFIER)
+    await client._async_handle_packet(5, _schedule_report(20), EVSE_IDENTIFIER)
     assert client.state.charge.scheduled_start is None
     assert client.state.charge.charging_time_limit is None
 

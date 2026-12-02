@@ -1187,10 +1187,7 @@ class BesenClient:
             # Session reports include their own current state and charge ID.
             # The setup timestamp also distinguishes starts within one minute,
             # for which the generated charge ID can be identical.
-            session: tuple[bytes, datetime | None] = (
-                data[2:18],
-                values["session_start"],
-            )
+            session = (data[2:18], values["session_start"])
             if session not in self._ended_schedule_sessions:
                 if data[1] in (14, 20):
                     self._schedule_session = session
@@ -1200,16 +1197,9 @@ class BesenClient:
                     )
                 elif data[1] in (12, 13, 15, 17):
                     self._ended_schedule_sessions.add(session)
-                    active_session = self._schedule_session
-                    if (
-                        active_session is not None
-                        and active_session[1] is not None
-                        and session[1] is not None
-                        and active_session[1] < session[1]
-                    ):
-                        # A newer session ended before we saw its active report.
-                        self._ended_schedule_sessions.add(active_session)
-                        self._schedule_session = None
+                    # A clock correction can reverse the order of setup timestamps.
+                    # Only an identified completion or a live state change can
+                    # retire the active schedule.
                     if self._schedule_session in (None, session):
                         self._schedule_values = (None, None)
                         self._schedule_session = None
