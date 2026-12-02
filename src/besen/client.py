@@ -1195,11 +1195,16 @@ class BesenClient:
                         values["scheduled_start"],
                         values["charging_time_limit"],
                     )
+                elif data[1] in (12, 13, 15, 17):
+                    self._ended_schedule_sessions.add(session)
+                    # A clock correction can reverse the order of setup timestamps.
+                    # Only an identified completion or a live state change can
+                    # retire the active schedule.
+                    if self._schedule_session in (None, session):
+                        self._schedule_values = (None, None)
+                        self._schedule_session = None
                 else:
                     self._schedule_values = (None, None)
-                    if data[1] in (12, 13, 15, 17):
-                        self._ended_schedule_sessions.add(session)
-                        self._schedule_session = None
 
         scheduled_start, charging_time_limit = (
             self._schedule_values

@@ -199,6 +199,33 @@ async def test_new_schedule_does_not_restore_ended_values(
         assert client.state.charge.charging_time_limit == 120
 
 
+@pytest.mark.parametrize("offset_hours", [-1, 1])
+async def test_completion_for_unseen_session_preserves_active_schedule(
+    charging_client: tuple[BesenClient, _FakeBleakClient],
+    offset_hours: int,
+) -> None:
+    """A completion with a different identity cannot retire the active schedule."""
+
+    client, _fake = charging_client
+    await client._async_handle_packet(4, _schedule_status(20), EVSE_IDENTIFIER)
+    await client._async_handle_packet(5, _schedule_report(20), EVSE_IDENTIFIER)
+
+    other_start = SESSION_START + timedelta(hours=offset_hours)
+    for state in (13, 20):
+        other_report = _schedule_report(
+            state, session_start=other_start, scheduled_start=None, time_limit=60
+        )
+        await client._async_handle_packet(6, other_report, EVSE_IDENTIFIER)
+        active_charge = client.state.charge
+        assert active_charge.scheduled_start == SCHEDULED_START
+        assert active_charge.charging_time_limit == 90
+
+    await client._async_handle_packet(13, _schedule_status(15), EVSE_IDENTIFIER)
+    await client._async_handle_packet(5, _schedule_report(20), EVSE_IDENTIFIER)
+    assert client.state.charge.scheduled_start is None
+    assert client.state.charge.charging_time_limit is None
+
+
 @pytest.mark.parametrize("session_first", [False, True])
 async def test_schedule_survives_transition_to_charging_and_fault_recovery(
     charging_client: tuple[BesenClient, _FakeBleakClient], session_first: bool
