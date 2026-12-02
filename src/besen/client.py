@@ -836,6 +836,9 @@ class BesenClient:
             )
             return
 
+        if command == 9 and not self._state.authenticated:
+            return
+
         parser = PARSERS.get(command)
         values: dict[str, Any] = {}
         if parser is not None:

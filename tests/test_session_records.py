@@ -146,6 +146,23 @@ async def test_client_distinguishes_reused_ids_and_filters_retransmissions() -> 
     assert client.state.available and client.state.authenticated
 
 
+async def test_record_ignored_until_authenticated() -> None:
+    """Accept a session record only during an authenticated connection."""
+
+    client = BesenClient(
+        address="AA:BB",
+        pin="123456",
+        ble_device_provider=lambda: None,
+        logger=logging.getLogger(__name__),
+    )
+    payload = record_payload()
+    await client._async_handle_packet(9, payload, "")
+    assert client.state.last_session is None
+    client._set_state(available=True, authenticated=True)
+    await client._async_handle_packet(9, payload, "")
+    assert client.state.last_session is not None
+
+
 async def test_record_cache_is_bounded() -> None:
     """An indefinitely connected charger does not accumulate record history."""
 
@@ -155,6 +172,7 @@ async def test_record_cache_is_bounded() -> None:
         ble_device_provider=lambda: None,
         logger=logging.getLogger(__name__),
     )
+    client._set_state(available=True, authenticated=True)
     for index in range(30):
         await client._async_handle_packet(
             9, record_payload(start=START + index, end=END + index), ""
