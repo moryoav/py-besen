@@ -129,6 +129,15 @@ def test_packet_assembler_reassembles_fragmented_notifications() -> None:
     assert packets[0].data == b"\x01"
 
 
+@pytest.mark.parametrize("prefix", [b"", b"noise"])
+def test_packet_assembler_retains_split_header(prefix: bytes) -> None:
+    packet = build_command(12345678, "123456", 32771, [1])
+    assembler = PacketAssembler()
+
+    assert assembler.feed(prefix + packet[:1]) == []
+    assert assembler.feed(packet[1:]) == [parse_packet(packet)]
+
+
 def test_packet_assembler_discards_noise_and_invalid_lengths() -> None:
     """Assembler skips noise and impossible packet lengths."""
 
