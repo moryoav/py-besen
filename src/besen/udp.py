@@ -158,6 +158,7 @@ class BesenUdpClient(BesenClient):
         self.hub = hub
         self.host = host
         self._host_address: str | None = None
+        self._port_address: str | None = None
         self.port = PROBE_PORT
         self._active = False
         self._last_heading = 0.0
@@ -191,6 +192,9 @@ class BesenUdpClient(BesenClient):
         except OSError as err:
             raise CannotConnect("Unable to resolve the charger host") from err
         self._host_address = str(addresses[0][4][0])
+        if self._port_address not in (None, self._host_address):
+            self.port = PROBE_PORT
+        self._port_address = self._host_address
         await self.hub.async_start()
         for other in self.hub.clients:
             if (

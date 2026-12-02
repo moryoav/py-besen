@@ -9,7 +9,7 @@ import pytest
 
 from besen.exceptions import CannotConnect, CommandFailed, InvalidAuth
 from besen.protocol import ParsedPacket, build_command, parse_packet
-from besen.udp import BesenUdpClient, BesenUdpHub
+from besen.udp import PROBE_PORT, BesenUdpClient, BesenUdpHub
 
 SERIAL = "8949281891483449"
 SERIAL_INT = int.from_bytes(bytes.fromhex(SERIAL), "little")
@@ -223,6 +223,33 @@ async def test_login_uses_configured_host_over_discovery(
     await client.async_start()
     assert client.host == "127.0.0.1"
     assert charger.requests[0].identifier == SERIAL
+
+
+async def test_hostname_address_change_resets_learned_port(
+    lan: tuple[BesenUdpHub, BesenUdpClient, Charger],
+) -> None:
+    hub, client, _charger = lan
+    client.host = "localhost"
+    loop = asyncio.get_running_loop()
+    addresses = await loop.getaddrinfo("127.0.0.1", None)
+    with patch.object(loop, "getaddrinfo", return_value=addresses):
+        await client.async_start()
+    assert client.port != PROBE_PORT
+    await client.async_stop()
+
+    new_address = "127.0.0.2"
+    addresses = await loop.getaddrinfo(new_address, None)
+    with (
+        patch.object(loop, "getaddrinfo", return_value=addresses),
+        patch.object(hub, "send") as send,
+        patch("besen.udp.LOGIN_INTERVAL", 0),
+        pytest.raises(CannotConnect, match="Timed out"),
+    ):
+        await client.async_start()
+    assert send.call_count > 0
+    assert {call.args[1] for call in send.call_args_list} == {
+        (new_address, PROBE_PORT)
+    }
 
 
 async def test_single_registration_and_probe_privacy(
