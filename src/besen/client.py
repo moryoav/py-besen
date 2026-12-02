@@ -57,6 +57,7 @@ from .protocol import (
     build_command,
     device_name_bytes,
     generate_charge_id,
+    shanghai_adjusted_timestamp,
     timestamp_bytes,
 )
 from .wifi import wifi_payload
@@ -80,11 +81,12 @@ def _validate_start(start: datetime | None) -> None:
         return
     if start.utcoffset() is None:
         raise ValueError("The start time must be timezone-aware")
-    delay = start - datetime.now(UTC)
-    if delay <= timedelta(0):
-        raise ValueError("The start time must be in the future")
+    now = datetime.now(UTC)
+    delay = start - now
     if delay > MAX_START_DELAY:
         raise ValueError("The start time must be at most 24 hours ahead")
+    if delay <= timedelta(0) or shanghai_adjusted_timestamp(start) <= now.timestamp():
+        raise ValueError("The start time must be in the future")
 
 
 class BesenClient:

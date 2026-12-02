@@ -497,20 +497,25 @@ async def test_charge_start_rejects_invalid_schedule(
 
 
 @pytest.mark.parametrize("lock_name", ["_charge_start_lock", "_command_lock"])
+@pytest.mark.parametrize("seconds_after_wire_start", [0.5, 1.0])
 async def test_charge_start_rechecks_start_after_queueing(
-    charging_client: tuple[BesenClient, _FakeBleakClient], lock_name: str
+    charging_client: tuple[BesenClient, _FakeBleakClient],
+    lock_name: str,
+    seconds_after_wire_start: float,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A request queued behind another cannot send a start time that has passed."""
+    """Waiting for either lock can expire the timestamp encoded on the wire."""
 
     client, fake = charging_client
+    wire_start = datetime(2026, 12, 2, 12, 0, 1, tzinfo=UTC)
+    now = wire_start - timedelta(seconds=1)
+    start = wire_start + timedelta(seconds=0.75)
+    monkeypatch.setattr(client_module, "datetime", SimpleNamespace(now=lambda _: now))
     async with getattr(client, lock_name):
-        request = asyncio.create_task(
-            client.async_start_charging(
-                16, start=datetime.now(UTC) + timedelta(seconds=0.05)
-            )
-        )
-        await asyncio.sleep(0.1)
+        request = asyncio.create_task(client.async_start_charging(16, start=start))
+        await asyncio.sleep(0)
         assert not request.done()
+        now = wire_start + timedelta(seconds=seconds_after_wire_start)
     with pytest.raises(ValueError, match="in the future"):
         await request
     assert _written_commands(fake)[32775] == 0
