@@ -130,6 +130,35 @@ async def test_start_with_replacement_pin_clears_auth_failure(
     assert client.state.last_error is None
 
 
+async def test_retried_login_requires_its_own_status_report(
+    client: BesenClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A live report from the first attempt cannot verify the second."""
+
+    async def connect_once() -> None:
+        if connect.await_count == 1:
+            client._status_received.set()
+            client._connection_error = "Bluetooth connection lost during charger login"
+        else:
+            client._set_state(available=True, authenticated=True)
+        client._ready_event.set()
+
+    monkeypatch.setattr("besen.client.RECONNECT_DELAY", 0)
+    with (
+        patch.object(client, "_connect_once", side_effect=connect_once) as connect,
+        patch.object(
+            BesenClient, "is_connected", new_callable=PropertyMock, return_value=True
+        ),
+        patch.object(client, "_start_watchdog"),
+    ):
+        await client.async_start()
+    assert connect.await_count == 2
+    with pytest.raises(TimeoutError):
+        await client.async_wait_for_status(timeout=0)
+    client._status_received.set()
+    await client.async_wait_for_status(timeout=0)
+
+
 async def test_start_rejection_retains_typed_failure(client: BesenClient) -> None:
     """Startup still raises InvalidAuth and leaves a typed failure after cleanup."""
 
