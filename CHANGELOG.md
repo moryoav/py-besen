@@ -12,6 +12,10 @@ Up to version 0.4.8, the library was developed in [moryoav/besen](https://github
 
 - Require a configured LAN hostname or IP address before sending charger credentials. Keep the active session on that host and the port learned at login. Resolve hostnames again on reconnect.
 
+### Fixed
+
+- Require a fresh live status report after each Bluetooth login attempt.
+
 ## [0.7.0] - 2026-12-02
 
 ### Added

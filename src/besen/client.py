@@ -478,6 +478,7 @@ class BesenClient:
             self._auth_failed = False
             self._connection_error = None
             self._received_any_packet = False
+            self._status_received.clear()
             await self._connect_once()
             timed_out = False
             try:
