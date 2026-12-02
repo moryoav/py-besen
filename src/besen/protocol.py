@@ -139,7 +139,10 @@ class PacketAssembler:
         while self._buffer:
             header_index = self._buffer.find(PACKET_HEADER)
             if header_index == -1:
-                self._buffer.clear()
+                if self._buffer[-1] == PACKET_HEADER[0]:
+                    del self._buffer[:-1]
+                else:
+                    self._buffer.clear()
                 break
             if header_index:
                 del self._buffer[:header_index]
