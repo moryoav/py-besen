@@ -766,12 +766,7 @@ class BesenClient:
         if generation is not None and generation != self._connection_generation:
             return
         self._last_message = time.monotonic()
-        try:
-            packets = self._assembler.feed(data)
-        except ProtocolError as err:
-            self._logger.debug("Dropping invalid packet: %s", err)
-            return
-        for packet in packets:
+        for packet in self._assembler.feed(data):
             self._received_any_packet = True
             task = asyncio.create_task(
                 self._async_handle_packet(

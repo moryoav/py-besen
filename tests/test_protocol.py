@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone
+from unittest.mock import patch
 
 import pytest
 
@@ -151,6 +152,19 @@ def test_packet_assembler_discards_noise_and_invalid_lengths() -> None:
 
     assert len(packets) == 1
     assert packets[0].command == 32771
+
+
+def test_packet_assembler_keeps_valid_frames_around_a_rejected_frame() -> None:
+    first = build_command(12345678, "123456", 32771, [1])
+    rejected = build_command(12345678, "123456", 32771, [2])
+    last = build_command(12345678, "123456", 32771, [3])
+    expected = [parse_packet(first), parse_packet(last)]
+
+    with patch(
+        "besen.protocol.parse_packet",
+        side_effect=[expected[0], ProtocolError("Invalid frame"), expected[1]],
+    ):
+        assert PacketAssembler().feed(first + rejected + last) == expected
 
 
 def test_parse_login_response() -> None:

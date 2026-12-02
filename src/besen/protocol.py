@@ -6,6 +6,7 @@ evseMQTT project by slespersen and contributors.
 
 from __future__ import annotations
 
+import logging
 import struct
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -158,7 +159,12 @@ class PacketAssembler:
 
             raw = bytes(self._buffer[:length])
             del self._buffer[:length]
-            packets.append(parse_packet(raw))
+            try:
+                packets.append(parse_packet(raw))
+            except ProtocolError as err:
+                logging.getLogger(__name__).debug(
+                    "Dropping invalid BLE packet: %s", err
+                )
 
         return packets
 
