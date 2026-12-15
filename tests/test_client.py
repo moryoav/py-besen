@@ -10,6 +10,7 @@ import logging
 import time
 from types import SimpleNamespace
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
 from bleak.backends.device import BLEDevice
 import pytest
@@ -432,6 +433,41 @@ async def test_clock_sync_and_reservation_use_the_chargers_timezone(
         assert packet.command == 32775
         assert packet.data[33] == 1
         assert int.from_bytes(packet.data[34:38], "big") == clock_epoch + 600
+    finally:
+        await client.async_stop()
+
+
+@pytest.mark.parametrize(
+    ("local_now", "local_start", "fold", "message"),
+    [
+        ("2027-04-04T02:50:00", "2027-04-04T02:10:00", 1, "ambiguous"),
+        ("2027-10-02T02:10:00", "2027-10-03T03:00:00", 0, "charger clock"),
+    ],
+    ids=["repeated-wall-time", "charger-window-exceeds-24-hours"],
+)
+async def test_reservation_rejects_unrepresentable_daylight_saving_times(
+    monkeypatch: pytest.MonkeyPatch,
+    local_now: str,
+    local_start: str,
+    fold: int,
+    message: str,
+) -> None:
+    """Future instants can be outside the range representable by the charger."""
+    sydney = ZoneInfo("Australia/Sydney")
+    now = datetime.fromisoformat(local_now).replace(tzinfo=sydney).astimezone(UTC)
+    start = datetime.fromisoformat(local_start).replace(tzinfo=sydney, fold=fold)
+    clock = SimpleNamespace(now=lambda _tz: now, fromtimestamp=datetime.fromtimestamp)
+    monkeypatch.setattr(client_module, "datetime", clock)
+    monkeypatch.setattr("besen.protocol.datetime", clock)
+    fake = _FakeBleakClient(_login_packets())
+    fake.charge_start_reply = [2, 1, 1, 0, 16]
+    client = _client(fake, monkeypatch, clock_timezone=sydney)
+
+    try:
+        await client.async_start()
+        with pytest.raises(ValueError, match=message):
+            await client.async_start_charging(16, start=start)
+        assert _written_commands(fake)[32775] == 0
     finally:
         await client.async_stop()
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta, timezone
 import logging
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -363,6 +364,17 @@ def test_timestamp_bytes_encode_the_chargers_local_clock(
     assert timestamp_bytes(
         instant.astimezone(clock_timezone), clock_timezone=clock_timezone
     ) == expected
+
+
+def test_timestamp_bytes_use_the_instant_at_a_daylight_saving_gap() -> None:
+    """An imaginary 02:30 is the same instant as 03:30 after the clock jump."""
+    sydney = ZoneInfo("Australia/Sydney")
+    requested = datetime(2027, 10, 3, 2, 30, tzinfo=sydney)
+
+    # 03:30 in the fixed UTC+8 wire format is 19:30 UTC the previous day.
+    expected = list((1_822_505_400).to_bytes(4, "big"))
+    assert timestamp_bytes(requested, clock_timezone=sydney) == expected
+    assert timestamp_bytes(requested.astimezone(UTC), clock_timezone=sydney) == expected
 
 
 @pytest.mark.parametrize(

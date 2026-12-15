@@ -228,7 +228,10 @@ def encode_charger_timestamp(
 ) -> int:
     """Encode the charger's local clock reading as an epoch at fixed UTC+8."""
 
-    local_time = (value or datetime.now(UTC)).astimezone(clock_timezone)
+    # Normalize through UTC even if the input already has the site's zone.
+    # A local time in a daylight-saving gap must use its actual instant.
+    instant = value.astimezone(UTC) if value is not None else datetime.now(UTC)
+    local_time = instant.astimezone(clock_timezone)
     return int(local_time.replace(tzinfo=_CHARGER_WIRE_TIMEZONE).timestamp())
 
 

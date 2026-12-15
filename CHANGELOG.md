@@ -11,6 +11,7 @@ Up to version 0.4.8, the library was developed in [moryoav/besen](https://github
 ### Fixed
 
 - Synchronized the charger clock to local time so schedules configured in the charger app run at the intended time. Used the same time zone for scheduled starts and reported timestamps. [Issue #20](https://github.com/moryoav/py-besen/issues/20)
+- Rejected reservations that cannot be represented during daylight saving changes or exceed the charger's own 24-hour scheduling window.
 
 ### Changed
 

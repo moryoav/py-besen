@@ -54,7 +54,9 @@ from .models import (
 from .protocol import (
     PacketAssembler,
     build_command,
+    bytes_to_timezoned_epoch,
     device_name_bytes,
+    encode_charger_timestamp,
     generate_charge_id,
     parse_command_data,
     timestamp_bytes,
@@ -73,7 +75,7 @@ SCHEDULE_STATES = ("Charging Reservation", "Charging")
 ENDED_SCHEDULE_STATES = (*FINISHED_STATES, "Ready to charge", "Not Connected")
 
 
-def _validate_start(start: datetime | None) -> None:
+def _validate_start(start: datetime | None, clock_timezone: tzinfo | None) -> None:
     """Reject a scheduled start time the charger would not accept."""
 
     if start is None:
@@ -84,8 +86,20 @@ def _validate_start(start: datetime | None) -> None:
     delay = start - now
     if delay > MAX_START_DELAY:
         raise ValueError("The start time must be at most 24 hours ahead")
-    if int(start.timestamp()) <= now.timestamp():
+    start_epoch = int(start.timestamp())
+    if start_epoch <= now.timestamp():
         raise ValueError("The start time must be in the future")
+
+    wire_start = encode_charger_timestamp(start, clock_timezone=clock_timezone)
+    decoded_start = bytes_to_timezoned_epoch(wire_start, clock_timezone=clock_timezone)
+    if decoded_start != start_epoch:
+        raise ValueError("The start time is ambiguous in the charger's time zone")
+
+    wire_now = encode_charger_timestamp(now, clock_timezone=clock_timezone)
+    if not 0 < wire_start - wire_now <= MAX_START_DELAY.total_seconds():
+        raise ValueError(
+            "The start time must be within the next 24 hours on the charger clock"
+        )
 
 
 class BesenClient:
@@ -259,7 +273,7 @@ class BesenClient:
         minutes of charging.
         """
 
-        _validate_start(start)
+        _validate_start(start, self._clock_timezone)
         if duration_minutes is not None and not (
             isinstance(duration_minutes, int)
             and 1 <= duration_minutes <= MAX_CHARGE_DURATION_MINUTES
@@ -278,7 +292,7 @@ class BesenClient:
             if amps is None:
                 amps = await self._async_configured_charge_amps()
             # An earlier request may have held the lock past the start time.
-            _validate_start(start)
+            _validate_start(start, self._clock_timezone)
             response: asyncio.Future[dict[str, Any] | None] = (
                 asyncio.get_running_loop().create_future()
             )
@@ -1016,7 +1030,7 @@ class BesenClient:
             if start_response is not None:
                 if self._stopping or not self._state.authenticated:
                     raise CommandFailed("Charger is not authenticated")
-                _validate_start(scheduled_start)
+                _validate_start(scheduled_start, self._clock_timezone)
                 self._charge_start_response = start_response
                 # Reply connector IDs are independent of the request phase selector.
                 self._charge_start_line_id = self._state.charge.line_id
