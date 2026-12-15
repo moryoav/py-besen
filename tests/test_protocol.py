@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta, timezone
 import logging
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -341,14 +342,58 @@ def test_protocol_scalar_helpers() -> None:
     assert get_phases(1) == 1
     assert safe_decode(b"Garage\x00\x00") == "Garage"
     assert len(timestamp_bytes()) == 4
-    # 2026-10-01 12:00 UTC, whatever time zone the caller expresses it in.
-    assert timestamp_bytes(datetime(2026, 10, 1, 12, tzinfo=UTC)) == [106, 190, 75, 64]
-    assert timestamp_bytes(
-        datetime(2026, 10, 1, 20, tzinfo=timezone(timedelta(hours=8)))
-    ) == [106, 190, 75, 64]
     assert len(generate_charge_id()) == 16
     assert bytes_to_timestamp(0)
     assert isinstance(bytes_to_timezoned_epoch(0), int)
+
+
+@pytest.mark.parametrize(
+    ("utc_offset", "expected_epoch"),
+    [(11, 1_797_264_060), (8, 1_797_253_260), (-5, 1_797_206_460)],
+)
+def test_timestamp_bytes_encode_the_chargers_local_clock(
+    utc_offset: int, expected_epoch: int
+) -> None:
+    """The wire time uses the site's wall clock with a fixed UTC+8 offset."""
+    instant = datetime(2026, 12, 14, 13, 1, tzinfo=UTC)
+    clock_timezone = timezone(timedelta(hours=utc_offset))
+
+    # In Sydney the clock reads 00:01 the next day, encoded as 16:01 UTC.
+    expected = list(expected_epoch.to_bytes(4, "big"))
+    assert timestamp_bytes(instant, clock_timezone=clock_timezone) == expected
+    assert timestamp_bytes(
+        instant.astimezone(clock_timezone), clock_timezone=clock_timezone
+    ) == expected
+
+
+def test_timestamp_bytes_use_the_instant_at_a_daylight_saving_gap() -> None:
+    """An imaginary 02:30 is the same instant as 03:30 after the clock jump."""
+    sydney = ZoneInfo("Australia/Sydney")
+    requested = datetime(2027, 10, 3, 2, 30, tzinfo=sydney)
+
+    # 03:30 in the fixed UTC+8 wire format is 19:30 UTC the previous day.
+    expected = list((1_822_505_400).to_bytes(4, "big"))
+    assert timestamp_bytes(requested, clock_timezone=sydney) == expected
+    assert timestamp_bytes(requested.astimezone(UTC), clock_timezone=sydney) == expected
+
+
+@pytest.mark.parametrize(
+    ("wire_epoch", "expected_epoch"),
+    [
+        (1_797_264_060, 1_797_253_260),
+        (1_806_775_800, 1_806_765_000),
+        (1_822_501_800, 1_822_494_600),
+    ],
+    ids=["ordinary-time", "repeated-hour", "skipped-hour"],
+)
+def test_decode_charger_clock_with_pytz(
+    wire_epoch: int, expected_epoch: int
+) -> None:
+    """Localize with the date's offset and handle transitions like ZoneInfo."""
+    pytz = pytest.importorskip("pytz")
+    sydney = pytz.timezone("Australia/Sydney")
+
+    assert bytes_to_timezoned_epoch(wire_epoch, clock_timezone=sydney) == expected_epoch
 
 
 @pytest.mark.parametrize(

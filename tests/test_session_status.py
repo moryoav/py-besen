@@ -7,8 +7,8 @@ import pytest
 from besen.exceptions import ProtocolError
 from besen.models import ChargeStatus
 from besen.protocol import (
-    PARSERS,
     build_command,
+    parse_command_data,
     parse_packet,
     parse_single_ac_charging_status,
     timestamp_bytes,
@@ -30,16 +30,18 @@ def test_session_report_fields(command: int, extra_bytes: int) -> None:
     payload[63:67] = (456).to_bytes(4, "big")
 
     packet = parse_packet(build_command(12345678, "123456", command, payload))
-    values = PARSERS[packet.command](packet.data, packet.identifier)
+    values = parse_command_data(
+        packet.command, packet.data, packet.identifier, clock_timezone=UTC
+    )
 
     assert values == {
         "session_id": None,
         "session_started_by": None,
         "session_energy": 4.56,
-        "session_start": datetime(2026, 9, 18, 17, tzinfo=UTC),
+        "session_start": datetime(2026, 9, 19, 1, tzinfo=UTC),
         "session_duration": 3661,
         "session_current_limit": 16,
-        "scheduled_start": datetime(2026, 9, 18, 16, tzinfo=UTC),
+        "scheduled_start": datetime(2026, 9, 19, 0, tzinfo=UTC),
         "charging_time_limit": 180,
     }
     status = ChargeStatus(power=3500, total_energy=104.56).updated(**values)

@@ -8,6 +8,16 @@ Up to version 0.4.8, the library was developed in [moryoav/besen](https://github
 
 ## [Unreleased]
 
+### Fixed
+
+- Synchronized the charger clock to local time so schedules configured in the charger app run at the intended time. Used the same time zone for scheduled starts and reported timestamps. [Issue #20](https://github.com/moryoav/py-besen/issues/20)
+- Rejected reservations that cannot be represented during daylight saving changes or exceed the charger's own 24-hour scheduling window.
+
+### Changed
+
+- Added optional `clock_timezone` to the Bluetooth and UDP clients. The default is the system's local time zone.
+- Renamed the protocol helper `shanghai_adjusted_timestamp()` to `encode_charger_timestamp()`.
+
 ## [0.8.0] - 2026-12-02
 
 ### Changed
