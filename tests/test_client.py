@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 import logging
 import time
 from types import SimpleNamespace
@@ -363,7 +363,7 @@ async def charging_client(
     """Provide a connected charger with manually controlled command replies."""
 
     fake = _FakeBleakClient(_login_packets())
-    client = _client(fake, monkeypatch)
+    client = _client(fake, monkeypatch, clock_timezone=timezone(timedelta(hours=8)))
     await client.async_start()
     monkeypatch.setattr(client, "_schedule_reconnect", lambda: None)
     client._set_state(config=client.state.config.updated(charge_amps=16))
@@ -390,6 +390,50 @@ async def _start_charging_request(
     )
     await asyncio.wait_for(fake.write_started.wait(), 1)
     return request
+
+
+@pytest.mark.parametrize(
+    ("utc_offset", "clock_epoch"), [(11, 1_797_264_060), (-5, 1_797_206_460)]
+)
+async def test_clock_sync_and_reservation_use_the_chargers_timezone(
+    monkeypatch: pytest.MonkeyPatch, utc_offset: int, clock_epoch: int
+) -> None:
+    """Sync and reserve against the same clock, even when it leads or lags UTC."""
+    now = datetime(2026, 12, 14, 13, 1, tzinfo=UTC)
+    clock_bytes = clock_epoch.to_bytes(4, "big")
+    fake = _FakeBleakClient(
+        [
+            *_login_packets(),
+            _evse_packet(257, [2, *clock_bytes]),
+            _evse_packet(4, list(_schedule_status(12))),
+        ]
+    )
+    fake.charge_start_reply = [1, 1, 1, 0, 16]
+    clock = SimpleNamespace(now=lambda _tz: now, fromtimestamp=datetime.fromtimestamp)
+    monkeypatch.setattr(client_module, "datetime", clock)
+    monkeypatch.setattr("besen.protocol.datetime", clock)
+    client = _client(
+        fake, monkeypatch, clock_timezone=timezone(timedelta(hours=utc_offset))
+    )
+
+    try:
+        await client.async_start()
+        await client.async_wait_for_status()
+        login_packets = [parse_packet(write[1]) for write in fake.writes]
+        assert any(
+            packet.command == 33025 and packet.data == b"\x01" + clock_bytes
+            for packet in login_packets
+        )
+        assert client.state.config.system_time == now.isoformat()
+        assert client.state.config.system_time_raw == int(now.timestamp())
+
+        await client.async_start_charging(16, start=now + timedelta(minutes=10))
+        packet = parse_packet(fake.writes[-1][1])
+        assert packet.command == 32775
+        assert packet.data[33] == 1
+        assert int.from_bytes(packet.data[34:38], "big") == clock_epoch + 600
+    finally:
+        await client.async_stop()
 
 
 @pytest.mark.parametrize("phases", [1, 3])
@@ -1113,6 +1157,8 @@ async def _wait_for_write(
 def _client(
     fake_client: _FakeBleakClient,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    clock_timezone: tzinfo | None = None,
 ) -> BesenClient:
     """Create a client wired to fake BLE dependencies."""
 
@@ -1127,6 +1173,7 @@ def _client(
         ble_device_provider=lambda: cast(BLEDevice, _BleDevice()),
         logger=logging.getLogger(__name__),
         advertised_name="ACP#Garage",
+        clock_timezone=clock_timezone,
     )
 
 
@@ -1759,12 +1806,10 @@ async def test_client_packet_handler_branches(
     """Packet handler updates state for command families."""
 
     fake_bleak = _FakeBleakClient(_login_packets())
-    client = _client(fake_bleak, monkeypatch)
+    client = _client(fake_bleak, monkeypatch, clock_timezone=UTC)
     await client.async_start()
 
     monkeypatch.setitem(PARSERS, 4, lambda data, ident: {"line_id": 1})
-    monkeypatch.setitem(PARSERS, 5, lambda data, ident: {"session_energy": 2.5})
-    monkeypatch.setitem(PARSERS, 257, lambda data, ident: {"rssi": -50})
     monkeypatch.setitem(
         PARSERS,
         262,
@@ -1781,10 +1826,13 @@ async def test_client_packet_handler_branches(
         lambda data, ident: {"stop_result": "Card swiping stop"},
     )
 
+    session = bytearray(74)
+    session[63:67] = (250).to_bytes(4, "big")
+    clock = b"\x02" + (1_797_253_260).to_bytes(4, "big")
     await client._async_handle_packet(3, b"", "")
     await client._async_handle_packet(4, b"", "")
-    await client._async_handle_packet(5, b"", "")
-    await client._async_handle_packet(257, b"", "")
+    await client._async_handle_packet(5, bytes(session), "")
+    await client._async_handle_packet(257, clock, "")
     await client._async_handle_packet(262, b"", "")
     await client._async_handle_packet(7, b"", "")
     await client._async_handle_packet(8, b"", "")
@@ -1798,7 +1846,7 @@ async def test_client_packet_handler_branches(
 
     assert client.state.charge.line_id == 1
     assert client.state.charge.session_energy == 2.5
-    assert client.state.config.rssi == -50
+    assert client.state.config.system_time == "2026-12-14T21:01:00+00:00"
     assert client.state.info.hardware_version == "HW2"
     assert client.state.last_command is not None
     assert client.state.last_command.command == "charge_stop"

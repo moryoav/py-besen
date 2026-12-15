@@ -341,14 +341,28 @@ def test_protocol_scalar_helpers() -> None:
     assert get_phases(1) == 1
     assert safe_decode(b"Garage\x00\x00") == "Garage"
     assert len(timestamp_bytes()) == 4
-    # 2026-10-01 12:00 UTC, whatever time zone the caller expresses it in.
-    assert timestamp_bytes(datetime(2026, 10, 1, 12, tzinfo=UTC)) == [106, 190, 75, 64]
-    assert timestamp_bytes(
-        datetime(2026, 10, 1, 20, tzinfo=timezone(timedelta(hours=8)))
-    ) == [106, 190, 75, 64]
     assert len(generate_charge_id()) == 16
     assert bytes_to_timestamp(0)
     assert isinstance(bytes_to_timezoned_epoch(0), int)
+
+
+@pytest.mark.parametrize(
+    ("utc_offset", "expected_epoch"),
+    [(11, 1_797_264_060), (8, 1_797_253_260), (-5, 1_797_206_460)],
+)
+def test_timestamp_bytes_encode_the_chargers_local_clock(
+    utc_offset: int, expected_epoch: int
+) -> None:
+    """The wire time uses the site's wall clock with a fixed UTC+8 offset."""
+    instant = datetime(2026, 12, 14, 13, 1, tzinfo=UTC)
+    clock_timezone = timezone(timedelta(hours=utc_offset))
+
+    # In Sydney the clock reads 00:01 the next day, encoded as 16:01 UTC.
+    expected = list(expected_epoch.to_bytes(4, "big"))
+    assert timestamp_bytes(instant, clock_timezone=clock_timezone) == expected
+    assert timestamp_bytes(
+        instant.astimezone(clock_timezone), clock_timezone=clock_timezone
+    ) == expected
 
 
 @pytest.mark.parametrize(

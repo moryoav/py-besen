@@ -17,7 +17,7 @@ from besen.client import BesenClient
 from besen.const import STOP_REASON
 from besen.exceptions import ProtocolError
 from besen.models import BesenData, ChargeStatus, CommandResult
-from besen.protocol import PARSERS, parse_session_record
+from besen.protocol import PARSERS, parse_command_data, parse_session_record
 
 SESSION_ID = b"2026102512001337"
 START = 1_792_929_602
@@ -68,14 +68,14 @@ def test_session_end_fields(reason: int, extra: int) -> None:
     """Read identities, UTC times and raw reasons, accepting tail extensions."""
 
     payload = record_payload(reason=reason) + b"\xff" * extra
-    record = SessionRecord(**PARSERS[9](payload, ""))
+    record = SessionRecord(**parse_command_data(9, payload, "", clock_timezone=UTC))
     assert record == SessionRecord(
         line_id=1,
         session_id=SESSION_ID.decode(),
         started_by="client-A",
         stopped_by="Key",
-        started_at=datetime.fromtimestamp(START, UTC),
-        ended_at=datetime.fromtimestamp(END, UTC),
+        started_at=datetime(2026, 10, 25, 20, 0, 2, tzinfo=UTC),
+        ended_at=datetime(2026, 10, 25, 20, 0, 8, tzinfo=UTC),
         stop_reason_code=reason,
         stop_reason=STOP_REASON.get(reason, f"Unknown {reason}"),
     )

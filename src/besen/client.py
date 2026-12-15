@@ -8,7 +8,7 @@ import logging
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, tzinfo
 from typing import Any, cast
 
 from bleak.backends.device import BLEDevice
@@ -52,12 +52,11 @@ from .models import (
     SessionRecord,
 )
 from .protocol import (
-    PARSERS,
     PacketAssembler,
     build_command,
     device_name_bytes,
     generate_charge_id,
-    shanghai_adjusted_timestamp,
+    parse_command_data,
     timestamp_bytes,
 )
 from .wifi import wifi_payload
@@ -85,7 +84,7 @@ def _validate_start(start: datetime | None) -> None:
     delay = start - now
     if delay > MAX_START_DELAY:
         raise ValueError("The start time must be at most 24 hours ahead")
-    if delay <= timedelta(0) or shanghai_adjusted_timestamp(start) <= now.timestamp():
+    if int(start.timestamp()) <= now.timestamp():
         raise ValueError("The start time must be in the future")
 
 
@@ -101,10 +100,12 @@ class BesenClient:
         logger: logging.Logger,
         advertised_name: str | None = None,
         sync_clock: bool = True,
+        clock_timezone: tzinfo | None = None,
     ) -> None:
         self.address = address
         self.pin = pin
         self.sync_clock = sync_clock
+        self._clock_timezone = clock_timezone
         self._ble_device_provider = ble_device_provider
         self._logger = logger
         self._name = advertised_name or address
@@ -842,14 +843,13 @@ class BesenClient:
         if command == 9 and not self._state.authenticated:
             return
 
-        parser = PARSERS.get(command)
-        values: dict[str, Any] = {}
-        if parser is not None:
-            try:
-                values = parser(data, identifier)
-            except (IndexError, UnicodeDecodeError, ProtocolError) as err:
-                self._logger.debug("Failed to parse command %s: %s", command, err)
-                return
+        try:
+            values = parse_command_data(
+                command, data, identifier, clock_timezone=self._clock_timezone
+            )
+        except (IndexError, UnicodeDecodeError, ProtocolError) as err:
+            self._logger.debug("Failed to parse command %s: %s", command, err)
+            return
 
         if command == 1:
             self._update_info(**values)
@@ -989,7 +989,8 @@ class BesenClient:
             and now - self._last_clock_sync < CLOCK_SYNC_INTERVAL
         ):
             return
-        await self._send_command(33025, [1, timestamp_bytes()], name="set_time")
+        clock_bytes = timestamp_bytes(clock_timezone=self._clock_timezone)
+        await self._send_command(33025, [1, clock_bytes], name="set_time")
         self._last_clock_sync = now
 
     async def _send_command(
@@ -1087,7 +1088,7 @@ class BesenClient:
             # The firmware calls a scheduled start a "reservation".
             0 if start is None else 1,
             # Same format as the clock sync, so the charger compares like with like.
-            timestamp_bytes(start),
+            timestamp_bytes(start, clock_timezone=self._clock_timezone),
             1,
             1,
             (

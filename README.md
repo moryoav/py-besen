@@ -182,6 +182,13 @@ The charger measures the start time against its own clock. The client sets that
 clock on every login and at most once an hour afterwards, so keep
 `sync_clock=True` when you schedule sessions.
 
+Both `BesenClient` and `BesenUdpClient` use the host's local time zone for the
+charger clock, scheduled starts and reported times. If the charger is in a
+different time zone, pass its location as `clock_timezone`, for example
+`clock_timezone=ZoneInfo("Australia/Sydney")` from Python's `zoneinfo` module.
+The charger stores clock readings without a UTC offset, so records created
+while its clock was set incorrectly can still show shifted times.
+
 On a Besen BS20 the charger holds one schedule at a time and accepts it with or
 without a vehicle connected. It rejects a new start while a schedule is pending
 or a session is charging, and `async_stop_charging()` cancels a pending schedule.
