@@ -186,6 +186,7 @@ Both `BesenClient` and `BesenUdpClient` use the host's local time zone for the
 charger clock, scheduled starts and reported times. If the charger is in a
 different time zone, pass its location as `clock_timezone`, for example
 `clock_timezone=ZoneInfo("Australia/Sydney")` from Python's `zoneinfo` module.
+Time zones from `pytz` also work with this option.
 In a Linux container using the default, set `TZ` to the charger's time zone.
 
 The start must also fall within the next 24 hours on the charger clock. When

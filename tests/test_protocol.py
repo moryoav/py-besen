@@ -378,6 +378,25 @@ def test_timestamp_bytes_use_the_instant_at_a_daylight_saving_gap() -> None:
 
 
 @pytest.mark.parametrize(
+    ("wire_epoch", "expected_epoch"),
+    [
+        (1_797_264_060, 1_797_253_260),
+        (1_806_775_800, 1_806_765_000),
+        (1_822_501_800, 1_822_494_600),
+    ],
+    ids=["ordinary-time", "repeated-hour", "skipped-hour"],
+)
+def test_decode_charger_clock_with_pytz(
+    wire_epoch: int, expected_epoch: int
+) -> None:
+    """Localize with the date's offset and handle transitions like ZoneInfo."""
+    pytz = pytest.importorskip("pytz")
+    sydney = pytz.timezone("Australia/Sydney")
+
+    assert bytes_to_timezoned_epoch(wire_epoch, clock_timezone=sydney) == expected_epoch
+
+
+@pytest.mark.parametrize(
     ("plug_state", "current_state", "expected"),
     [
         (None, 1, None),

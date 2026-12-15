@@ -247,13 +247,27 @@ def timestamp_bytes(
 def _decode_charger_timestamp(value: int, clock_timezone: tzinfo | None) -> datetime:
     """Read the charger's wall time in its site's time zone and return UTC."""
 
-    wall_time = datetime.fromtimestamp(value, _CHARGER_WIRE_TIMEZONE)
+    wire_time = datetime.fromtimestamp(value, _CHARGER_WIRE_TIMEZONE)
+    wall_time = wire_time.replace(tzinfo=None)
+    localize = getattr(clock_timezone, "localize", None)
+    if callable(localize):
+        # pytz's localize() applies the time zone's offset for the date.
+        candidates: list[datetime] = [
+            localize(wall_time, is_dst=is_dst).astimezone(UTC)
+            for is_dst in (True, False)
+        ]
+        earlier, later = sorted(candidates)
+        # Prefer the first occurrence on a rollback, or the time after a gap.
+        if earlier.astimezone(clock_timezone).replace(tzinfo=None) == wall_time:
+            return earlier
+        return later
+
     if clock_timezone is None:
         try:
-            return wall_time.replace(tzinfo=None).astimezone(UTC)
+            return wall_time.astimezone(UTC)
         except OSError:
             # Windows can reject local-time lookups close to the Unix epoch.
-            clock_timezone = wall_time.astimezone().tzinfo
+            clock_timezone = wire_time.astimezone().tzinfo
     return wall_time.replace(tzinfo=clock_timezone).astimezone(UTC)
 
 
